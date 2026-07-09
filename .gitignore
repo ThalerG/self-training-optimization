@@ -1,0 +1,22 @@
+# Ambientes virtuais
+venv/
+.venv/
+env/
+
+# Cache Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Bancos de estudos Optuna e checkpoints (grandes; regenerados ao rodar)
+*.db
+*.pkl
+*.pth
+
+# Dados baixados
+cache_mnist/
+data/
+
+# Sistema
+.DS_Store
+Thumbs.db
