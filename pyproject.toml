@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "self-training-optimization"
+version = "0.1.0"
+description = "Configurable Optuna experiments for semi-supervised self-training research."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.23",
+    "optuna>=3.0",
+    "PyYAML>=6.0",
+    "scikit-learn>=1.2",
+]
+
+[project.optional-dependencies]
+vision = ["torch>=1.12", "torchvision>=0.13"]
+analysis = ["pandas>=1.5", "matplotlib>=3.6", "seaborn>=0.12"]
+postgres = ["psycopg[binary]>=3.1", "SQLAlchemy>=2.0"]
+dev = ["pytest>=7.0", "ruff>=0.4"]
+
+[project.scripts]
+sto = "self_training_optimization.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"

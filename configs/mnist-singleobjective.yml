@@ -1,0 +1,48 @@
+name: mnist-validation-accuracy
+seed: 42
+repetitions:
+  seeds: [42, 43, 44, 45, 46]
+output_dir: ../outputs/mnist-singleobjective
+
+data:
+  name: mnist_openml
+  params:
+    labeled_samples: 130
+    pool_samples: 20000
+    validation_fraction: 0.1
+    test_fraction: 0.2
+
+supervised_model:
+  name: logistic_regression
+  params:
+    max_iter: 500
+  search_space:
+    C:
+      type: float
+      low: 0.01
+      high: 100.0
+      log: true
+
+self_training:
+  name: threshold
+  params:
+    max_iter: 10
+  search_space:
+    threshold:
+      type: float
+      low: 0.5
+      high: 0.99
+
+optimizer:
+  name: optuna
+  params:
+    n_trials: 100
+    sampler: tpe
+    study_name: mnist-validation-accuracy
+    database:
+      type: sqlite
+      path: studies.sqlite3
+
+objectives:
+  - metric: validation_accuracy
+    direction: maximize

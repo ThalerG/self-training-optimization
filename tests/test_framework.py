@@ -1,0 +1,311 @@
+from __future__ import annotations
+
+from pathlib import Path
+from statistics import stdev
+
+import numpy as np
+import pytest
+
+from self_training_optimization.components import DatasetSplit, SupervisedModel
+from self_training_optimization.config import (
+    ComponentConfig,
+    ExperimentConfig,
+    ObjectiveConfig,
+    load_config,
+)
+from self_training_optimization.data import DigitsDataset
+from self_training_optimization.optimization import build_storage_url
+from self_training_optimization.runner import run_experiment
+from self_training_optimization.self_training import ThresholdSelfTraining
+
+
+class ConfidentClassifier(SupervisedModel):
+    def fit(self, X, y, seed=None):
+        self.classes_ = np.unique(y)
+        self.seeds = getattr(self, "seeds", []) + [seed]
+        return self
+
+    def predict_proba(self, X):
+        return np.tile([0.95, 0.05], (len(X), 1))
+
+
+def test_threshold_self_training_reports_pool_coverage():
+    split = DatasetSplit(
+        X_labeled=np.array([[0.0], [1.0]]),
+        y_labeled=np.array([0, 1]),
+        X_unlabeled=np.array([[2.0], [3.0], [4.0]]),
+        X_validation=np.array([[5.0], [6.0]]),
+        y_validation=np.array([0, 0]),
+    )
+
+    result = ThresholdSelfTraining(threshold=0.8, max_iter=5).fit(
+        ConfidentClassifier(), split, seed=7
+    )
+
+    assert result.metrics["pool_coverage"] == 1.0
+    assert result.metrics["pseudo_labeled_samples"] == 3.0
+    assert result.metrics["iterations"] == 2.0
+    assert result.history[-1].accepted_samples == 0
+    assert result.metrics["validation_accuracy"] == 1.0
+    assert result.model.seeds == [7, 8, 9]
+
+
+def test_threshold_self_training_handles_an_empty_pool():
+    split = DatasetSplit(
+        X_labeled=np.array([[0.0], [1.0]]),
+        y_labeled=np.array([0, 1]),
+        X_unlabeled=np.empty((0, 1)),
+        X_validation=np.array([[5.0], [6.0]]),
+        y_validation=np.array([0, 0]),
+    )
+
+    result = ThresholdSelfTraining().fit(ConfidentClassifier(), split, seed=0)
+
+    assert result.metrics["pool_coverage"] == 0.0
+    assert result.metrics["pseudo_labeled_samples"] == 0.0
+    assert len(result.history) == 1
+
+
+def test_digits_split_is_reproducible_and_keeps_test_data_separate():
+    dataset = DigitsDataset(
+        labeled_samples=100,
+        validation_fraction=0.2,
+        test_fraction=0.2,
+        pool_samples=200,
+    )
+
+    first = dataset.load(seed=23)
+    second = dataset.load(seed=23)
+    third = dataset.load(seed=24)
+
+    np.testing.assert_array_equal(first.split.X_labeled, second.split.X_labeled)
+    np.testing.assert_array_equal(first.split.y_validation, second.split.y_validation)
+    assert not np.array_equal(first.split.X_labeled, third.split.X_labeled)
+    assert len(first.split.X_labeled) == 100
+    assert len(first.split.X_unlabeled) == 200
+    assert len(first.X_test) > 0
+    assert not hasattr(first.split, "X_test")
+    assert not np.shares_memory(first.X_test, first.split.X_labeled)
+
+
+def test_yaml_config_validates_and_resolves_output_directory(tmp_path):
+    config_path = tmp_path / "experiments" / "test.yml"
+    config_path.parent.mkdir()
+    config_path.write_text(
+        """
+name: test-run
+output_dir: ../artifacts
+data: {name: digits, params: {}}
+supervised_model: {name: logistic_regression, params: {}}
+self_training: {name: threshold, params: {}}
+optimizer: {name: optuna, params: {n_trials: 1}}
+objectives:
+  - {metric: validation_accuracy, direction: maximize}
+""",
+        encoding="utf-8",
+    )
+
+    config = load_config(config_path)
+
+    assert config.output_dir == tmp_path / "artifacts"
+    assert config.objectives[0].metric == "validation_accuracy"
+    assert config.repetition_seeds == (42,)
+
+
+def test_yaml_config_loads_explicit_repetition_seeds(tmp_path):
+    config_path = tmp_path / "repetitions.yml"
+    config_path.write_text(
+        """
+name: repeated-run
+repetitions:
+  seeds: [3, 17, 29]
+data: {name: digits}
+supervised_model: {name: logistic_regression}
+self_training: {name: threshold}
+optimizer: {name: optuna}
+objectives:
+  - {metric: validation_accuracy, direction: maximize}
+""",
+        encoding="utf-8",
+    )
+
+    config = load_config(config_path)
+
+    assert config.repetition_seeds == (3, 17, 29)
+
+
+def test_example_case_studies_have_isolated_output_directories():
+    config_directory = Path(__file__).resolve().parents[1] / "configs"
+    config_files = (
+        "digits-smoke.yml",
+        "mnist-singleobjective.yml",
+        "mnist-multiobjective.yml",
+    )
+
+    output_directories = [
+        load_config(config_directory / config_file).output_dir for config_file in config_files
+    ]
+
+    assert len(set(output_directories)) == len(config_files)
+
+
+def test_yaml_config_rejects_duplicate_repetition_seeds(tmp_path):
+    config_path = tmp_path / "duplicate-seeds.yml"
+    config_path.write_text(
+        """
+name: repeated-run
+repetitions:
+  seeds: [3, 3]
+data: {name: digits}
+supervised_model: {name: logistic_regression}
+self_training: {name: threshold}
+optimizer: {name: optuna}
+objectives:
+  - {metric: validation_accuracy, direction: maximize}
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="unique seeds"):
+        load_config(config_path)
+
+
+def test_yaml_config_rejects_non_positive_log_search_range(tmp_path):
+    config_path = tmp_path / "bad.yml"
+    config_path.write_text(
+        """
+name: bad-run
+data: {name: digits}
+supervised_model:
+  name: logistic_regression
+  search_space: {C: {type: float, low: 0, high: 1, log: true}}
+self_training: {name: threshold}
+optimizer: {name: optuna}
+objectives:
+  - {metric: validation_accuracy, direction: maximize}
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="positive low value"):
+        load_config(config_path)
+
+
+def test_sqlite_database_path_is_relative_to_output_directory(tmp_path):
+    database_path = tmp_path / "nested" / "studies.sqlite3"
+
+    url = build_storage_url(
+        {"type": "sqlite", "path": "nested/studies.sqlite3"},
+        tmp_path,
+    )
+
+    assert url == f"sqlite:///{database_path.as_posix()}"
+    assert database_path.parent.is_dir()
+
+
+def test_default_database_is_sqlite_in_output_directory(tmp_path):
+    url = build_storage_url(None, tmp_path)
+
+    assert url == f"sqlite:///{(tmp_path / 'studies.sqlite3').as_posix()}"
+
+
+def test_postgresql_database_url_can_come_from_environment(monkeypatch, tmp_path):
+    url = "postgresql+psycopg://localhost:5432/experiments"
+    monkeypatch.setenv("STO_DATABASE_URL", url)
+
+    result = build_storage_url(
+        {"type": "postgresql", "url_env": "STO_DATABASE_URL"},
+        tmp_path,
+    )
+
+    assert result == url
+
+
+def test_postgresql_database_requires_configured_url(monkeypatch, tmp_path):
+    monkeypatch.delenv("STO_DATABASE_URL", raising=False)
+
+    with pytest.raises(ValueError, match="is not set"):
+        build_storage_url(
+            {"type": "postgresql", "url_env": "STO_DATABASE_URL"},
+            tmp_path,
+        )
+
+
+def _experiment_config(tmp_path, *, objectives, sampler, n_trials):
+    return ExperimentConfig(
+        name=f"{sampler}-smoke-test",
+        seed=3,
+        repetition_seeds=(17, 29),
+        data=ComponentConfig(
+            "digits",
+            {"labeled_samples": 100, "pool_samples": 100, "test_fraction": 0.2},
+            {},
+        ),
+        supervised_model=ComponentConfig("logistic_regression", {"max_iter": 100}, {}),
+        self_training=ComponentConfig(
+            "threshold",
+            {"max_iter": 2},
+            {"threshold": {"type": "float", "low": 0.8, "high": 0.95}},
+        ),
+        optimizer=ComponentConfig(
+            "optuna",
+            {
+                "n_trials": n_trials,
+                "sampler": sampler,
+                "database": {"type": "sqlite", "path": "studies.sqlite3"},
+            },
+            {},
+        ),
+        objectives=objectives,
+        output_dir=tmp_path,
+    )
+
+
+def test_multiobjective_study_runs_and_persists_trials(tmp_path):
+    config = _experiment_config(
+        tmp_path,
+        objectives=(
+            ObjectiveConfig("validation_accuracy", "maximize"),
+            ObjectiveConfig("pool_coverage", "maximize"),
+        ),
+        sampler="nsga2",
+        n_trials=2,
+    )
+
+    study = run_experiment(config)
+
+    assert len(study.trials) == 2
+    assert all(len(trial.values) == 2 for trial in study.trials)
+    assert all(
+        "pool_coverage_mean" in trial.user_attrs["aggregated_metrics"] for trial in study.trials
+    )
+    assert (tmp_path / "trials.csv").is_file()
+    assert (tmp_path / "studies.sqlite3").is_file()
+    for trial in study.trials:
+        repetitions = trial.user_attrs["repetition_metrics"]
+        accuracy_mean = sum(item["validation_accuracy"] for item in repetitions) / len(repetitions)
+        accuracy_values = [item["validation_accuracy"] for item in repetitions]
+        assert [item["seed"] for item in repetitions] == [17, 29]
+        assert trial.user_attrs["repetition_seeds"] == [17, 29]
+        assert trial.values[0] == pytest.approx(accuracy_mean)
+        assert trial.user_attrs["aggregated_metrics"]["validation_accuracy_mean"] == pytest.approx(
+            accuracy_mean
+        )
+        assert trial.user_attrs["aggregated_metrics"]["validation_accuracy_std"] == pytest.approx(
+            stdev(accuracy_values)
+        )
+
+
+def test_single_objective_study_runs_with_tpe(tmp_path):
+    config = _experiment_config(
+        tmp_path,
+        objectives=(ObjectiveConfig("validation_accuracy", "maximize"),),
+        sampler="tpe",
+        n_trials=1,
+    )
+
+    study = run_experiment(config)
+
+    assert len(study.trials) == 1
+    assert len(study.trials[0].values) == 1
+    assert study.trials[0].state.name == "COMPLETE"

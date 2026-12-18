@@ -12,9 +12,15 @@ __pycache__/
 *.db
 *.pkl
 *.pth
+outputs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
 
 # Dados baixados
 cache_mnist/
+cache_stl10/
 data/
 
 # Sistema

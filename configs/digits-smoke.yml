@@ -1,0 +1,50 @@
+name: digits-smoke
+seed: 42
+repetitions:
+  seeds: [42, 43]
+output_dir: ../outputs/digits-smoke
+
+data:
+  name: digits
+  params:
+    labeled_samples: 100
+    validation_fraction: 0.2
+    test_fraction: 0.2
+    pool_samples: 500
+
+supervised_model:
+  name: logistic_regression
+  params:
+    max_iter: 300
+  search_space:
+    C:
+      type: float
+      low: 0.1
+      high: 10.0
+      log: true
+
+self_training:
+  name: threshold
+  params:
+    max_iter: 3
+  search_space:
+    threshold:
+      type: float
+      low: 0.7
+      high: 0.99
+
+optimizer:
+  name: optuna
+  params:
+    n_trials: 2
+    sampler: tpe
+    study_name: digits-smoke
+    database:
+      type: sqlite
+      path: studies.sqlite3
+
+objectives:
+  - metric: validation_accuracy
+    direction: maximize
+  - metric: pool_coverage
+    direction: maximize
