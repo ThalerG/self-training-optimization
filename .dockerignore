@@ -1,0 +1,10 @@
+.git
+.venv
+.pytest_cache
+.ruff_cache
+.container-home
+outputs
+data
+cache_mnist
+cache_stl10
+*.db

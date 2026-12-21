@@ -17,6 +17,7 @@ build/
 dist/
 .pytest_cache/
 .ruff_cache/
+.container-home/
 
 # Dados baixados
 cache_mnist/

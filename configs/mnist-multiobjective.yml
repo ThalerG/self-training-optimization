@@ -1,5 +1,4 @@
 name: mnist-accuracy-and-pool-coverage
-seed: 42
 repetitions:
   seeds: [42, 43, 44, 45, 46]
 output_dir: ../outputs/mnist-multiobjective

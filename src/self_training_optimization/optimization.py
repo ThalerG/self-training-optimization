@@ -85,11 +85,11 @@ class OptunaOptimizer:
         self.load_if_exists = load_if_exists
         self.database = database
 
-    def optimize(self, objective, config: ExperimentConfig):
+    def optimize(self, objective, config: ExperimentConfig, seed: int):
         sampler = (
-            optuna.samplers.TPESampler(seed=config.seed)
+            optuna.samplers.TPESampler(seed=seed)
             if self.sampler == "tpe"
-            else optuna.samplers.NSGAIISampler(seed=config.seed)
+            else optuna.samplers.NSGAIISampler(seed=seed)
         )
         directions = [objective_config.direction for objective_config in config.objectives]
         create_kwargs = {
@@ -99,5 +99,10 @@ class OptunaOptimizer:
             "storage": build_storage_url(self.database, config.output_dir),
         }
         study = optuna.create_study(directions=directions, **create_kwargs)
-        study.optimize(objective, n_trials=self.n_trials)
+        completed_trials = sum(
+            trial.state == optuna.trial.TrialState.COMPLETE for trial in study.trials
+        )
+        remaining_trials = max(0, self.n_trials - completed_trials)
+        if remaining_trials:
+            study.optimize(objective, n_trials=remaining_trials)
         return study

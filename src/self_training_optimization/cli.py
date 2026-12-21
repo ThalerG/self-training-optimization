@@ -15,14 +15,25 @@ def main() -> None:
     args = parser.parse_args()
 
     config = load_config(args.config)
-    study = run_experiment(config)
+    studies = run_experiment(config)
     print(
         json.dumps(
             {
-                "study_name": study.study_name,
-                "n_trials": len(study.trials),
-                "directions": [direction.name.lower() for direction in study.directions],
-                "best_trials": [trial.number for trial in study.best_trials],
+                "repetitions": [
+                    {
+                        "seed": study.user_attrs["repetition_seed"],
+                        "study_name": study.study_name,
+                        "trial_records": len(study.trials),
+                        "completed_trials": sum(
+                            trial.state.name == "COMPLETE" for trial in study.trials
+                        ),
+                        "target_completed_trials": config.optimizer.params.get("n_trials", 20),
+                        "directions": [direction.name.lower() for direction in study.directions],
+                        "best_trials": [trial.number for trial in study.best_trials],
+                    }
+                    for study in studies
+                ],
+                "total_trials": sum(len(study.trials) for study in studies),
             },
             indent=2,
         )

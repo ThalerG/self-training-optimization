@@ -1,5 +1,4 @@
 name: mnist-validation-accuracy
-seed: 42
 repetitions:
   seeds: [42, 43, 44, 45, 46]
 output_dir: ../outputs/mnist-singleobjective
@@ -26,11 +25,11 @@ supervised_model:
 self_training:
   name: threshold
   params:
-    max_iter: 10
+    max_iter: 100
   search_space:
     threshold:
       type: float
-      low: 0.5
+      low: 0.1
       high: 0.99
 
 optimizer:

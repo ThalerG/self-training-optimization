@@ -50,10 +50,63 @@ model search space, and trial budget with TPE:
 uv run sto configs/mnist-singleobjective.yml
 ```
 
+For CUDA/CNN work, use the persistent NVIDIA NGC PyTorch development container
+through NVIDIA Container Toolkit. The Compose definition is in
+[`compose.yaml`](./compose.yaml); open it from the repository root with
+`code compose.yaml` or inspect the resolved settings with `docker compose config`.
+
+```bash
+export LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)"
+mkdir -p .container-home
+docker compose build mnist-cnn-gpu
+docker compose up -d mnist-cnn-gpu
+```
+
+The container stays running as `self-learning-optimization`. Open an interactive
+shell with:
+
+```bash
+docker exec -it self-learning-optimization bash
+```
+
+Or run commands directly in it. Check CUDA, run the unit tests, or launch the
+full configured experiment:
+
+```bash
+docker exec self-learning-optimization python -c \
+  "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+docker exec self-learning-optimization python -m pytest -W error::FutureWarning -q
+docker exec -it self-learning-optimization \
+  python -m self_training_optimization.cli configs/mnist-cnn-gpu.yml
+```
+
+This uses the official `nvcr.io/nvidia/pytorch:26.11-py3` image and NVIDIA
+Container Toolkit. The configuration searches 13 CNN and self-training
+parameters, runs 30 trials for each of three seeds (90 trials total), and
+writes results to `outputs/mnist-cnn-gpu/`. CUDA is required; the model fails
+explicitly rather than silently falling back to CPU. The database and
+seed-specific CSV files are available on the host under that output directory.
+Re-running the command resumes each study; completed trials are retained.
+
+Stop the container without removing it, then start it again later:
+
+```bash
+docker compose stop mnist-cnn-gpu
+docker compose start mnist-cnn-gpu
+```
+
+The project files and results live in the bind-mounted workspace, so they remain
+available on the host. `docker compose down` removes the container; use `stop`
+if you want to keep it for later.
+
+You can also run the unit tests on the host with `uv sync --extra dev` followed
+by `uv run pytest -W error::FutureWarning -q`.
+
 The MNIST dataset is downloaded from OpenML on first use. Each example config
-sets its own `output_dir`, so its SQLite database and `trials.csv` stay isolated
-under a separate subfolder of `outputs/`. You can also use the module entry
-point without installing the console script:
+sets its own `output_dir`, so its SQLite database and per-seed CSVs stay
+isolated under a separate subfolder of `outputs/`. Each seed produces a
+`trials_seed_<seed>.csv` file. You can also use the module entry point without
+installing the console script:
 
 ```bash
 uv run python -m self_training_optimization.cli configs/digits-smoke.yml
@@ -63,20 +116,25 @@ uv run python -m self_training_optimization.cli configs/digits-smoke.yml
 
 Each YAML file defines independent components for `data`, `supervised_model`,
 `self_training`, and `optimizer`. Every component has a registered name, fixed
-parameters, and (where appropriate) an Optuna `search_space`. Set `seed` for
-the Optuna sampler, and list distinct experiment seeds under `repetitions.seeds`:
+parameters, and (where appropriate) an Optuna `search_space`. List distinct
+experiment seeds under `repetitions.seeds`:
 
 ```yaml
-seed: 42
 repetitions:
   seeds: [42, 43, 44, 45, 46]
 ```
 
-Each Optuna trial evaluates its hyperparameters on every listed seed. The
-study optimizes the **mean** of each objective across repetitions; sample
-standard deviations and each repetition's metrics are saved in trial user
-attributes and the exported CSV. If `repetitions` is omitted, the config's
-single `seed` is used for one repetition.
+Each listed seed runs an independent Optuna study with its own data split,
+model randomness, and sampler seed. Every trial in that study evaluates only
+that seed's metrics; no cross-seed aggregation is applied. `n_trials` is the
+trial budget **per seed**, and each study's trials and CSV are named with that
+seed. If `repetitions` is omitted, one study runs with seed `42`.
+
+The configured `n_trials` is a target number of **completed** trials per
+seed-study. Studies are resumed from the configured database: completed trials
+are retained, only the remaining number are run, and failed trials do not count
+toward the target. Re-running at the same target adds no trials; increasing the
+target continues each seed-study independently.
 
 Objectives name metrics emitted by self-training and specify their direction:
 
@@ -134,11 +192,15 @@ src/self_training_optimization/
   optimization.py   Optuna sampler and study lifecycle
   runner.py         Experiment composition and objective evaluation
   cli.py            Command-line entry point
+  torch_models.py   Optional CUDA CNN plugin
 configs/
   digits-smoke.yml
   mnist-singleobjective.yml
   mnist-multiobjective.yml
+  mnist-cnn-gpu.yml
 tests/
+Dockerfile
+compose.yaml
 ```
 
 ### Adding components

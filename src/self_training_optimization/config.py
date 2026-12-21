@@ -25,7 +25,6 @@ class ObjectiveConfig:
 @dataclass(frozen=True)
 class ExperimentConfig:
     name: str
-    seed: int
     repetition_seeds: tuple[int, ...]
     data: ComponentConfig
     supervised_model: ComponentConfig
@@ -91,18 +90,12 @@ def load_config(path: str | Path) -> ExperimentConfig:
     name = raw.get("name")
     if not isinstance(name, str) or not name.strip():
         raise ValueError("'name' must be a non-empty string.")
-    seed = raw.get("seed", 42)
-    if not isinstance(seed, int) or isinstance(seed, bool):
-        raise TypeError("'seed' must be an integer.")
-    if not 0 <= seed <= 2**32 - 1:
-        raise ValueError("'seed' must be between 0 and 4294967295.")
-
     repetitions = raw.get("repetitions", {})
     if not isinstance(repetitions, dict):
         raise TypeError("'repetitions' must be a mapping.")
     if set(repetitions) - {"seeds"}:
         raise ValueError("'repetitions' only supports the 'seeds' option.")
-    repetition_seeds = repetitions.get("seeds", [seed])
+    repetition_seeds = repetitions.get("seeds", [42])
     if not isinstance(repetition_seeds, list) or not repetition_seeds:
         raise ValueError("'repetitions.seeds' must be a non-empty list of integers.")
     if any(not isinstance(item, int) or isinstance(item, bool) for item in repetition_seeds):
@@ -140,7 +133,6 @@ def load_config(path: str | Path) -> ExperimentConfig:
 
     return ExperimentConfig(
         name=name,
-        seed=seed,
         repetition_seeds=tuple(repetition_seeds),
         data=_component(raw.get("data"), "data"),
         supervised_model=_component(raw.get("supervised_model"), "supervised_model"),

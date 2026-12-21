@@ -1,0 +1,100 @@
+name: mnist-cnn-gpu-stress
+plugins:
+  - self_training_optimization.torch_models
+repetitions:
+  seeds: [42, 43, 44]
+output_dir: ../outputs/mnist-cnn-gpu
+
+data:
+  name: mnist_openml
+  params:
+    labeled_samples: 130
+    pool_samples: 20000
+    validation_fraction: 0.1
+    test_fraction: 0.2
+
+supervised_model:
+  name: torch_mnist_cnn
+  params:
+    device: cuda
+    inference_batch_size: 512
+    momentum: 0.9
+  search_space:
+    n_filters1:
+      type: int
+      low: 16
+      high: 64
+      step: 16
+    n_filters2:
+      type: int
+      low: 32
+      high: 160
+      step: 32
+    n_fc1:
+      type: int
+      low: 128
+      high: 512
+      step: 128
+    n_fc2:
+      type: int
+      low: 64
+      high: 256
+      step: 64
+    dropout_conv:
+      type: float
+      low: 0.1
+      high: 0.5
+    dropout_fc:
+      type: float
+      low: 0.1
+      high: 0.5
+    learning_rate:
+      type: float
+      low: 0.0001
+      high: 0.003
+      log: true
+    weight_decay:
+      type: float
+      low: 0.000001
+      high: 0.001
+      log: true
+    epochs:
+      type: int
+      low: 4
+      high: 12
+    batch_size:
+      type: int
+      low: 128
+      high: 512
+      step: 128
+    optimizer_name:
+      type: categorical
+      choices: [adam, adamw, sgd]
+
+self_training:
+  name: threshold
+  search_space:
+    threshold:
+      type: float
+      low: 0.6
+      high: 0.98
+    max_iter:
+      type: int
+      low: 2
+      high: 6
+
+optimizer:
+  name: optuna
+  params:
+    n_trials: 30
+    sampler: nsga2
+    study_name: mnist-cnn-gpu-stress
+    database:
+      type: sqlite
+      path: studies.sqlite3
+
+objectives:
+  - metric: validation_accuracy
+    direction: maximize
+  - metric: pool_coverage
+    direction: maximize

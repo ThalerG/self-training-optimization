@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
-from statistics import stdev
 
 import numpy as np
 import pytest
@@ -140,6 +140,7 @@ def test_example_case_studies_have_isolated_output_directories():
         "digits-smoke.yml",
         "mnist-singleobjective.yml",
         "mnist-multiobjective.yml",
+        "mnist-cnn-gpu.yml",
     )
 
     output_directories = [
@@ -147,6 +148,17 @@ def test_example_case_studies_have_isolated_output_directories():
     ]
 
     assert len(set(output_directories)) == len(config_files)
+
+
+def test_gpu_cnn_stress_config_has_many_parameters_and_repetitions():
+    config_path = Path(__file__).resolve().parents[1] / "configs" / "mnist-cnn-gpu.yml"
+
+    config = load_config(config_path)
+
+    assert config.repetition_seeds == (42, 43, 44)
+    assert config.supervised_model.params["device"] == "cuda"
+    assert len(config.supervised_model.search_space) + len(config.self_training.search_space) == 13
+    assert config.optimizer.params["n_trials"] == 30
 
 
 def test_yaml_config_rejects_duplicate_repetition_seeds(tmp_path):
@@ -234,7 +246,6 @@ def test_postgresql_database_requires_configured_url(monkeypatch, tmp_path):
 def _experiment_config(tmp_path, *, objectives, sampler, n_trials):
     return ExperimentConfig(
         name=f"{sampler}-smoke-test",
-        seed=3,
         repetition_seeds=(17, 29),
         data=ComponentConfig(
             "digits",
@@ -272,28 +283,21 @@ def test_multiobjective_study_runs_and_persists_trials(tmp_path):
         n_trials=2,
     )
 
-    study = run_experiment(config)
+    studies = run_experiment(config)
 
-    assert len(study.trials) == 2
-    assert all(len(trial.values) == 2 for trial in study.trials)
-    assert all(
-        "pool_coverage_mean" in trial.user_attrs["aggregated_metrics"] for trial in study.trials
-    )
-    assert (tmp_path / "trials.csv").is_file()
+    assert len(studies) == 2
     assert (tmp_path / "studies.sqlite3").is_file()
-    for trial in study.trials:
-        repetitions = trial.user_attrs["repetition_metrics"]
-        accuracy_mean = sum(item["validation_accuracy"] for item in repetitions) / len(repetitions)
-        accuracy_values = [item["validation_accuracy"] for item in repetitions]
-        assert [item["seed"] for item in repetitions] == [17, 29]
-        assert trial.user_attrs["repetition_seeds"] == [17, 29]
-        assert trial.values[0] == pytest.approx(accuracy_mean)
-        assert trial.user_attrs["aggregated_metrics"]["validation_accuracy_mean"] == pytest.approx(
-            accuracy_mean
-        )
-        assert trial.user_attrs["aggregated_metrics"]["validation_accuracy_std"] == pytest.approx(
-            stdev(accuracy_values)
-        )
+    assert (tmp_path / "trials_seed_17.csv").is_file()
+    assert (tmp_path / "trials_seed_29.csv").is_file()
+    for seed, study in zip((17, 29), studies, strict=True):
+        assert study.user_attrs["repetition_seed"] == seed
+        assert study.study_name == f"nsga2-smoke-test-seed-{seed}"
+        assert len(study.trials) == 2
+        assert all(len(trial.values) == 2 for trial in study.trials)
+        for trial in study.trials:
+            assert trial.user_attrs["repetition_seed"] == seed
+            assert trial.values[0] == pytest.approx(trial.user_attrs["validation_accuracy"])
+            assert trial.values[1] == pytest.approx(trial.user_attrs["pool_coverage"])
 
 
 def test_single_objective_study_runs_with_tpe(tmp_path):
@@ -304,8 +308,38 @@ def test_single_objective_study_runs_with_tpe(tmp_path):
         n_trials=1,
     )
 
-    study = run_experiment(config)
+    studies = run_experiment(config)
 
-    assert len(study.trials) == 1
-    assert len(study.trials[0].values) == 1
-    assert study.trials[0].state.name == "COMPLETE"
+    assert len(studies) == 2
+    for seed, study in zip((17, 29), studies, strict=True):
+        assert study.user_attrs["repetition_seed"] == seed
+        assert len(study.trials) == 1
+        assert len(study.trials[0].values) == 1
+        assert study.trials[0].state.name == "COMPLETE"
+
+
+def test_study_resume_targets_completed_trial_count(tmp_path):
+    base_config = _experiment_config(
+        tmp_path,
+        objectives=(ObjectiveConfig("validation_accuracy", "maximize"),),
+        sampler="tpe",
+        n_trials=2,
+    )
+    config = replace(base_config, repetition_seeds=(17,))
+
+    initial_study = run_experiment(config)[0]
+    assert len(initial_study.trials) == 2
+
+    unchanged_study = run_experiment(config)[0]
+    assert len(unchanged_study.trials) == 2
+
+    extended_optimizer = replace(
+        config.optimizer,
+        params={**config.optimizer.params, "n_trials": 4},
+    )
+    extended_config = replace(config, optimizer=extended_optimizer)
+    resumed_study = run_experiment(extended_config)[0]
+
+    assert len(resumed_study.trials) == 4
+    assert all(trial.state.name == "COMPLETE" for trial in resumed_study.trials)
+    assert len((tmp_path / "trials_seed_17.csv").read_text().splitlines()) == 5

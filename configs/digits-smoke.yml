@@ -1,7 +1,6 @@
 name: digits-smoke
-seed: 42
 repetitions:
-  seeds: [42, 43]
+  seeds: [42, 43, 44]
 output_dir: ../outputs/digits-smoke
 
 data:
@@ -19,24 +18,24 @@ supervised_model:
   search_space:
     C:
       type: float
-      low: 0.1
-      high: 10.0
+      low: 0.001
+      high: 100.0
       log: true
 
 self_training:
   name: threshold
   params:
-    max_iter: 3
+    max_iter: 100
   search_space:
     threshold:
       type: float
-      low: 0.7
+      low: 0.1
       high: 0.99
 
 optimizer:
   name: optuna
   params:
-    n_trials: 2
+    n_trials: 100
     sampler: tpe
     study_name: digits-smoke
     database:

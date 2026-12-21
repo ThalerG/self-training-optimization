@@ -1,0 +1,17 @@
+services:
+  mnist-cnn-gpu:
+    container_name: self-learning-optimization
+    image: self-training-optimization:ngc-pytorch-26.11
+    build:
+      context: .
+    gpus: all
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    init: true
+    restart: unless-stopped
+    working_dir: /workspace
+    environment:
+      HOME: /workspace/.container-home
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - .:/workspace
+    command: ["sleep", "infinity"]
