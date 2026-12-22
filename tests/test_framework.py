@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
+import optuna
 import pytest
 
 from self_training_optimization.components import DatasetSplit, SupervisedModel
@@ -13,8 +15,8 @@ from self_training_optimization.config import (
     ObjectiveConfig,
     load_config,
 )
-from self_training_optimization.data import DigitsDataset
-from self_training_optimization.optimization import build_storage_url
+from self_training_optimization.data import DigitsDataset, STL10Dataset
+from self_training_optimization.optimization import OptunaOptimizer, build_storage_url
 from self_training_optimization.runner import run_experiment
 from self_training_optimization.self_training import ThresholdSelfTraining
 
@@ -88,6 +90,61 @@ def test_digits_split_is_reproducible_and_keeps_test_data_separate():
     assert not np.shares_memory(first.X_test, first.split.X_labeled)
 
 
+def test_stl10_loader_combines_hidden_labeled_partition_and_official_unlabeled_pool(
+    monkeypatch,
+):
+    X_train = np.arange(100, dtype=np.uint8).reshape(100, 1, 1, 1)
+    y_train = np.repeat(np.arange(10), 10)
+    X_unlabeled = np.arange(150, 170, dtype=np.uint8).reshape(20, 1, 1, 1)
+    X_test = np.arange(230, 240, dtype=np.uint8).reshape(10, 1, 1, 1)
+    y_test = np.arange(10)
+    dataset = STL10Dataset(
+        labeled_samples=20,
+        validation_fraction=0.2,
+        pool_samples=None,
+    )
+    monkeypatch.setattr(
+        dataset,
+        "_load_splits",
+        lambda: (X_train, y_train, X_unlabeled, X_test, y_test),
+    )
+
+    first = dataset.load(seed=13)
+    repeated = dataset.load(seed=13)
+
+    assert len(first.split.X_labeled) == 20
+    assert len(first.split.X_validation) == 20
+    assert len(first.split.X_unlabeled) == 80
+    assert len(first.X_test) == 10
+    assert len(first.split.y_labeled) == 20
+    assert set(np.unique(first.split.y_labeled)) == set(range(10))
+    np.testing.assert_array_equal(first.split.X_labeled, repeated.split.X_labeled)
+    np.testing.assert_array_equal(first.split.X_unlabeled, repeated.split.X_unlabeled)
+    np.testing.assert_allclose(first.X_test[:, 0], X_test.reshape(-1) / 255.0)
+    assert np.isin(
+        X_unlabeled.reshape(-1).astype(np.float32) / 255.0,
+        first.split.X_unlabeled[:, 0],
+    ).all()
+
+    capped = STL10Dataset(
+        labeled_samples=20,
+        validation_fraction=0.2,
+        pool_samples=30,
+    )
+    monkeypatch.setattr(
+        capped,
+        "_load_splits",
+        lambda: (X_train, y_train, X_unlabeled, X_test, y_test),
+    )
+    capped_first = capped.load(seed=13)
+    capped_repeated = capped.load(seed=13)
+    assert len(capped_first.split.X_unlabeled) == 30
+    np.testing.assert_array_equal(
+        capped_first.split.X_unlabeled,
+        capped_repeated.split.X_unlabeled,
+    )
+
+
 def test_yaml_config_validates_and_resolves_output_directory(tmp_path):
     config_path = tmp_path / "experiments" / "test.yml"
     config_path.parent.mkdir()
@@ -141,6 +198,8 @@ def test_example_case_studies_have_isolated_output_directories():
         "mnist-singleobjective.yml",
         "mnist-multiobjective.yml",
         "mnist-cnn-gpu.yml",
+        "cifar10-semi-supervised.yml",
+        "stl10-semi-supervised.yml",
     )
 
     output_directories = [
@@ -159,6 +218,76 @@ def test_gpu_cnn_stress_config_has_many_parameters_and_repetitions():
     assert config.supervised_model.params["device"] == "cuda"
     assert len(config.supervised_model.search_space) + len(config.self_training.search_space) == 13
     assert config.optimizer.params["n_trials"] == 30
+
+
+def test_sampler_parameters_are_forwarded_and_seed_is_managed_per_repetition(tmp_path):
+    config = _experiment_config(
+        tmp_path,
+        objectives=(ObjectiveConfig("validation_accuracy", "maximize"),),
+        sampler="tpe",
+        n_trials=1,
+    )
+    config = replace(config, repetition_seeds=(17,))
+    optimizer_config = replace(
+        config.optimizer,
+        params={
+            **config.optimizer.params,
+            "sampler_params": {"n_startup_trials": 4, "multivariate": True},
+        },
+    )
+    config = replace(config, optimizer=optimizer_config)
+
+    with patch(
+        "self_training_optimization.optimization.optuna.samplers.TPESampler",
+        wraps=optuna.samplers.TPESampler,
+    ) as sampler_factory:
+        study = run_experiment(config)[0]
+
+    sampler_factory.assert_called_once_with(
+        seed=17,
+        n_startup_trials=4,
+        multivariate=True,
+    )
+    assert len(study.trials) == 1
+
+
+def test_nsga2_sampler_parameters_are_forwarded(tmp_path):
+    config = _experiment_config(
+        tmp_path,
+        objectives=(
+            ObjectiveConfig("validation_accuracy", "maximize"),
+            ObjectiveConfig("pool_coverage", "maximize"),
+        ),
+        sampler="nsga2",
+        n_trials=1,
+    )
+    config = replace(config, repetition_seeds=(17,))
+    optimizer_config = replace(
+        config.optimizer,
+        params={
+            **config.optimizer.params,
+            "sampler_params": {"population_size": 6, "crossover_prob": 0.75},
+        },
+    )
+    config = replace(config, optimizer=optimizer_config)
+
+    with patch(
+        "self_training_optimization.optimization.optuna.samplers.NSGAIISampler",
+        wraps=optuna.samplers.NSGAIISampler,
+    ) as sampler_factory:
+        study = run_experiment(config)[0]
+
+    sampler_factory.assert_called_once_with(
+        seed=17,
+        population_size=6,
+        crossover_prob=0.75,
+    )
+    assert len(study.trials) == 1
+
+
+def test_sampler_seed_cannot_override_repetition_seed():
+    with pytest.raises(ValueError, match="repetition seed"):
+        OptunaOptimizer(sampler_params={"seed": 123})
 
 
 def test_yaml_config_rejects_duplicate_repetition_seeds(tmp_path):
@@ -263,6 +392,9 @@ def _experiment_config(tmp_path, *, objectives, sampler, n_trials):
             {
                 "n_trials": n_trials,
                 "sampler": sampler,
+                "sampler_params": (
+                    {"population_size": 4} if sampler == "nsga2" else {"n_startup_trials": 3}
+                ),
                 "database": {"type": "sqlite", "path": "studies.sqlite3"},
             },
             {},

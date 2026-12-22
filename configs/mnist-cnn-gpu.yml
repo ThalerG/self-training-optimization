@@ -88,6 +88,8 @@ optimizer:
   params:
     n_trials: 30
     sampler: nsga2
+    sampler_params:
+      population_size: 24
     study_name: mnist-cnn-gpu-stress
     database:
       type: sqlite

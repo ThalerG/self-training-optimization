@@ -18,7 +18,8 @@ uv sync --extra dev --extra analysis
 
 The framework's current built-in classifier is scikit-learn Logistic
 Regression, so its core does not require PyTorch. Install the optional `vision`
-extra when adding or using custom PyTorch-based components:
+extra to use the torchvision CIFAR-10 and STL-10 dataset loaders or custom
+PyTorch-based components:
 
 ```bash
 uv sync --extra dev --extra analysis --extra vision
@@ -49,6 +50,20 @@ model search space, and trial budget with TPE:
 ```bash
 uv run sto configs/mnist-singleobjective.yml
 ```
+
+The repository includes additional small-label benchmark examples:
+
+```bash
+uv run sto configs/cifar10-semi-supervised.yml
+uv run sto configs/stl10-semi-supervised.yml
+```
+
+Both require `uv sync --extra vision --extra dev`. CIFAR-10 uses its official
+train/test sets and hides the labels of the non-labeled training images for
+self-training. STL-10 uses its official labeled train/test sets and the
+separate 100,000-image unlabeled split; downloading that split requires several
+gigabytes of disk space. Their files are cached under `data/` and results go
+into separate directories under `outputs/`.
 
 For CUDA/CNN work, use the persistent NVIDIA NGC PyTorch development container
 through NVIDIA Container Toolkit. The Compose definition is in
@@ -155,8 +170,23 @@ sample use is different from maximizing pool coverage).
 
 Supported search-space types are `int`, `float`, and `categorical`. Optuna
 samplers currently include `tpe` (single- or multi-objective) and `nsga2`
-(multi-objective). The example MNIST configuration uses NSGA-II with accuracy
-and pool coverage.
+(multi-objective). Set `optimizer.params.sampler_params` to pass options to the
+selected Optuna sampler constructor. For example:
+
+```yaml
+optimizer:
+  name: optuna
+  params:
+    sampler: tpe
+    sampler_params:
+      n_startup_trials: 20
+      multivariate: true
+```
+
+The repetition seed is set automatically and must not be supplied in
+`sampler_params`. See the CIFAR-10 and STL-10 examples for TPE and NSGA-II
+settings. The example MNIST configuration uses NSGA-II with accuracy and pool
+coverage.
 
 The optimizer's `database` parameter selects either `sqlite` or `postgresql`.
 SQLite paths are resolved relative to the experiment's `output_dir`. For
@@ -186,7 +216,7 @@ src/self_training_optimization/
   config.py         YAML parsing and validation
   components.py     Dataset, classifier, and self-training interfaces
   registry.py       Component registration and construction
-  data.py           Reproducible dataset splits (digits and MNIST/OpenML)
+  data.py           Reproducible splits (digits, MNIST/OpenML, CIFAR-10, STL-10)
   models.py         Supervised classifiers
   self_training.py  Threshold pseudo-labeling and per-iteration metrics
   optimization.py   Optuna sampler and study lifecycle
@@ -198,6 +228,8 @@ configs/
   mnist-singleobjective.yml
   mnist-multiobjective.yml
   mnist-cnn-gpu.yml
+  cifar10-semi-supervised.yml
+  stl10-semi-supervised.yml
 tests/
 Dockerfile
 compose.yaml

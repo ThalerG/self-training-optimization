@@ -1,0 +1,53 @@
+name: stl10-semi-supervised
+repetitions:
+  seeds: [42, 43]
+output_dir: ../outputs/stl10-semi-supervised
+
+data:
+  name: stl10
+  params:
+    root: data/stl10
+    download: true
+    labeled_samples: 1000
+    validation_fraction: 0.1
+    pool_samples: 5000
+
+supervised_model:
+  name: logistic_regression
+  params:
+    max_iter: 300
+  search_space:
+    C:
+      type: float
+      low: 0.01
+      high: 100.0
+      log: true
+
+self_training:
+  name: threshold
+  params:
+    max_iter: 10
+  search_space:
+    threshold:
+      type: float
+      low: 0.6
+      high: 0.99
+
+optimizer:
+  name: optuna
+  params:
+    n_trials: 25
+    sampler: nsga2
+    sampler_params:
+      population_size: 24
+      crossover_prob: 0.9
+    study_name: stl10-semi-supervised
+    database:
+      type: sqlite
+      path: studies.sqlite3
+
+objectives:
+  - metric: validation_accuracy
+    direction: maximize
+  - metric: pool_coverage
+    direction: maximize

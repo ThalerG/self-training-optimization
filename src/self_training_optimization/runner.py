@@ -75,10 +75,9 @@ def run_experiment(config: ExperimentConfig):
         importlib.import_module(module_path)
 
     dataset = create(DATASETS, config.data.name, config.data.params)
-    repetition_splits = [(seed, dataset.load(seed).split) for seed in config.repetition_seeds]
-
     studies = []
-    for seed, split in repetition_splits:
+    for seed in config.repetition_seeds:
+        split = dataset.load(seed).split
         objective = _build_objective(config, seed, split)
         config.output_dir.mkdir(parents=True, exist_ok=True)
         optimizer_params = dict(config.optimizer.params)
@@ -106,4 +105,5 @@ def run_experiment(config: ExperimentConfig):
                     }
                 )
         studies.append(study)
+        del objective, split
     return studies

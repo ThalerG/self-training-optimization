@@ -37,6 +37,8 @@ optimizer:
   params:
     n_trials: 100
     sampler: nsga2
+    sampler_params:
+      population_size: 64
     study_name: mnist-accuracy-and-pool-coverage
     database:
       type: sqlite

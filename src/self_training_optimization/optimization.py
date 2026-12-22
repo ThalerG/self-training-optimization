@@ -71,6 +71,7 @@ class OptunaOptimizer:
         self,
         n_trials: int = 20,
         sampler: str = "tpe",
+        sampler_params: Mapping[str, Any] | None = None,
         study_name: str | None = None,
         load_if_exists: bool = True,
         database: Mapping[str, Any] | None = None,
@@ -79,17 +80,25 @@ class OptunaOptimizer:
             raise ValueError("n_trials must be positive.")
         if sampler not in {"tpe", "nsga2"}:
             raise ValueError("sampler must be 'tpe' or 'nsga2'.")
+        if sampler_params is not None and not isinstance(sampler_params, Mapping):
+            raise TypeError("sampler_params must be a mapping.")
+        sampler_params = dict(sampler_params or {})
+        if "seed" in sampler_params:
+            raise ValueError(
+                "Do not set sampler_params.seed; the repetition seed is applied automatically."
+            )
         self.n_trials = n_trials
         self.sampler = sampler
+        self.sampler_params = sampler_params
         self.study_name = study_name
         self.load_if_exists = load_if_exists
         self.database = database
 
     def optimize(self, objective, config: ExperimentConfig, seed: int):
         sampler = (
-            optuna.samplers.TPESampler(seed=seed)
+            optuna.samplers.TPESampler(seed=seed, **self.sampler_params)
             if self.sampler == "tpe"
-            else optuna.samplers.NSGAIISampler(seed=seed)
+            else optuna.samplers.NSGAIISampler(seed=seed, **self.sampler_params)
         )
         directions = [objective_config.direction for objective_config in config.objectives]
         create_kwargs = {

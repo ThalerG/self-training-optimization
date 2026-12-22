@@ -1,0 +1,53 @@
+name: cifar10-semi-supervised
+repetitions:
+  seeds: [42, 43]
+output_dir: ../outputs/cifar10-semi-supervised
+
+data:
+  name: cifar10
+  params:
+    root: data/cifar10
+    download: true
+    labeled_samples: 4000
+    validation_fraction: 0.1
+    pool_samples: 20000
+
+supervised_model:
+  name: logistic_regression
+  params:
+    max_iter: 300
+  search_space:
+    C:
+      type: float
+      low: 0.01
+      high: 100.0
+      log: true
+
+self_training:
+  name: threshold
+  params:
+    max_iter: 10
+  search_space:
+    threshold:
+      type: float
+      low: 0.6
+      high: 0.99
+
+optimizer:
+  name: optuna
+  params:
+    n_trials: 25
+    sampler: tpe
+    sampler_params:
+      n_startup_trials: 8
+      multivariate: true
+    study_name: cifar10-semi-supervised
+    database:
+      type: sqlite
+      path: studies.sqlite3
+
+objectives:
+  - metric: validation_accuracy
+    direction: maximize
+  - metric: pool_coverage
+    direction: maximize
