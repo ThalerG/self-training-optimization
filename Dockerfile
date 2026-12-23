@@ -1,4 +1,4 @@
-ARG NGC_PYTORCH_IMAGE=nvcr.io/nvidia/pytorch:26.11-py3
+ARG NGC_PYTORCH_IMAGE=nvcr.io/nvidia/pytorch:24.04-py3
 FROM ${NGC_PYTORCH_IMAGE}
 
 WORKDIR /workspace

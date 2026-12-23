@@ -1,7 +1,7 @@
 services:
   mnist-cnn-gpu:
     container_name: self-learning-optimization
-    image: self-training-optimization:ngc-pytorch-26.11
+    image: self-training-optimization:ngc-pytorch-24.04
     build:
       context: .
     gpus: all

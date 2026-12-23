@@ -40,7 +40,13 @@ class ThresholdSelfTraining(SelfTrainingAlgorithm):
         history: list[IterationMetrics] = []
 
         for iteration in range(1, self.max_iter + 1):
-            model.fit(X_labeled, y_labeled, seed=(seed + iteration - 1) % 2**32)
+            model.fit_with_validation(
+                X_labeled,
+                y_labeled,
+                split.X_validation,
+                split.y_validation,
+                seed=(seed + iteration - 1) % 2**32,
+            )
             accepted = 0
             if len(X_pool):
                 probabilities = model.predict_proba(X_pool)
@@ -73,7 +79,13 @@ class ThresholdSelfTraining(SelfTrainingAlgorithm):
             if accepted == 0:
                 break
 
-        model.fit(X_labeled, y_labeled, seed=(seed + len(history)) % 2**32)
+        model.fit_with_validation(
+            X_labeled,
+            y_labeled,
+            split.X_validation,
+            split.y_validation,
+            seed=(seed + len(history)) % 2**32,
+        )
         final_accuracy = float(
             accuracy_score(
                 split.y_validation,

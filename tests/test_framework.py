@@ -220,6 +220,57 @@ def test_gpu_cnn_stress_config_has_many_parameters_and_repetitions():
     assert config.optimizer.params["n_trials"] == 30
 
 
+def test_stl10_config_uses_pytorch_wide_resnet_and_large_search():
+    config_path = Path(__file__).resolve().parents[1] / "configs" / "stl10-semi-supervised.yml"
+
+    config = load_config(config_path)
+
+    assert "self_training_optimization.torch_models" in config.plugins
+    assert config.supervised_model.name == "torch_stl10_wide_resnet"
+    assert config.supervised_model.params["device"] == "cuda"
+    assert config.supervised_model.params["max_epochs"] == 200
+    assert config.supervised_model.params["patience"] == 50
+    assert config.supervised_model.params["validation_check_interval"] == 5
+    assert "epochs" not in config.supervised_model.search_space
+    assert len(config.supervised_model.search_space) + len(config.self_training.search_space) == 9
+    assert config.optimizer.params["n_trials"] == 100
+
+
+def test_stl10_wide_resnet_stops_after_validation_loss_patience(monkeypatch, capsys):
+    torch = pytest.importorskip("torch")
+    from self_training_optimization import torch_models
+
+    class FixedLogits(torch.nn.Module):
+        def __init__(self, depth, widen_factor, dropout):
+            super().__init__()
+            self.anchor = torch.nn.Parameter(torch.zeros(()))
+
+        def forward(self, inputs):
+            return self.anchor.expand(len(inputs), 10) * 0
+
+    monkeypatch.setattr(torch_models, "_STL10WideResNet", FixedLogits)
+    model = torch_models.TorchSTL10WideResNetModel(
+        max_epochs=25,
+        patience=10,
+        validation_check_interval=5,
+        batch_size=2,
+        device="cpu",
+    )
+    X = np.zeros((2, 3 * 96 * 96), dtype=np.float32)
+    y = np.array([0, 1])
+
+    model.fit_with_validation(X, y, X, y, seed=7)
+
+    assert model.epochs_trained_ == 15
+    output = capsys.readouterr().out
+    assert output.count("epoch=") == 3
+    assert "training_loss=" in output
+    assert "validation_loss=" in output
+    assert "best_validation_loss=" in output
+    assert "improved=yes" in output
+    assert "improved=no" in output
+
+
 def test_sampler_parameters_are_forwarded_and_seed_is_managed_per_repetition(tmp_path):
     config = _experiment_config(
         tmp_path,

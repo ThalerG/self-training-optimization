@@ -54,6 +54,17 @@ class SupervisedModel(ABC):
     def fit(self, X: Array, y: Array, seed: int | None = None) -> SupervisedModel:
         """Fit this classifier and return itself."""
 
+    def fit_with_validation(
+        self,
+        X: Array,
+        y: Array,
+        X_validation: Array,
+        y_validation: Array,
+        seed: int | None = None,
+    ) -> SupervisedModel:
+        """Fit with optional validation-aware behavior when supported by the model."""
+        return self.fit(X, y, seed=seed)
+
     @abstractmethod
     def predict_proba(self, X: Array) -> Array:
         """Return class probabilities for each input row."""

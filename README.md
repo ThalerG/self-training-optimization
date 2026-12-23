@@ -16,10 +16,8 @@ Python 3.10 or later and [uv](https://docs.astral.sh/uv/) are required.
 uv sync --extra dev --extra analysis
 ```
 
-The framework's current built-in classifier is scikit-learn Logistic
-Regression, so its core does not require PyTorch. Install the optional `vision`
-extra to use the torchvision CIFAR-10 and STL-10 dataset loaders or custom
-PyTorch-based components:
+The core requires scikit-learn; install the optional `vision` extra to use the
+torchvision CIFAR-10 and STL-10 datasets and the built-in PyTorch image models:
 
 ```bash
 uv sync --extra dev --extra analysis --extra vision
@@ -95,7 +93,7 @@ docker exec -it self-learning-optimization \
   python -m self_training_optimization.cli configs/mnist-cnn-gpu.yml
 ```
 
-This uses the official `nvcr.io/nvidia/pytorch:26.11-py3` image and NVIDIA
+This uses the official `nvcr.io/nvidia/pytorch:24.04-py3` image and NVIDIA
 Container Toolkit. The configuration searches 13 CNN and self-training
 parameters, runs 30 trials for each of three seeds (90 trials total), and
 writes results to `outputs/mnist-cnn-gpu/`. CUDA is required; the model fails
@@ -187,6 +185,11 @@ The repetition seed is set automatically and must not be supplied in
 `sampler_params`. See the CIFAR-10 and STL-10 examples for TPE and NSGA-II
 settings. The example MNIST configuration uses NSGA-II with accuracy and pool
 coverage.
+
+The STL-10 Wide ResNet uses validation-loss early stopping. Configure its fixed
+`max_epochs`, `patience` (in epochs), and `validation_check_interval` under
+`supervised_model.params`; validation is checked every 5 epochs by default.
+Batch size remains independently searchable in the example configuration.
 
 The optimizer's `database` parameter selects either `sqlite` or `postgresql`.
 SQLite paths are resolved relative to the experiment's `output_dir`. For
