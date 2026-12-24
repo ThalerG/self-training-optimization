@@ -25,7 +25,7 @@ supervised_model:
     max_epochs: 200
     patience: 50
     validation_check_interval: 5
-    batch_size: 64
+    batch_size: 128
     momentum: 0.9
     device: cuda
     inference_batch_size: 64
@@ -54,11 +54,6 @@ supervised_model:
       low: 0.00001
       high: 0.01
       log: true
-    batch_size:
-      type: int
-      low: 32
-      high: 128
-      step: 32
     momentum:
       type: float
       low: 0.8
@@ -66,15 +61,13 @@ supervised_model:
 
 self_training:
   name: threshold
+  params:
+    max_iter: 100
   search_space:
     threshold:
       type: float
       low: 0.01
       high: 0.99
-    max_iter:
-      type: int
-      low: 2
-      high: 100
 
 optimizer:
   name: optuna

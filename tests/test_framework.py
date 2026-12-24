@@ -231,8 +231,15 @@ def test_stl10_config_uses_pytorch_wide_resnet_and_large_search():
     assert config.supervised_model.params["max_epochs"] == 200
     assert config.supervised_model.params["patience"] == 50
     assert config.supervised_model.params["validation_check_interval"] == 5
+    assert config.supervised_model.params["batch_size"] == 128
     assert "epochs" not in config.supervised_model.search_space
-    assert len(config.supervised_model.search_space) + len(config.self_training.search_space) == 9
+    assert "batch_size" not in config.supervised_model.search_space
+    assert config.self_training.params["max_iter"] == 100
+    assert "max_iter" not in config.self_training.search_space
+    assert (
+        len(config.supervised_model.search_space) + len(config.self_training.search_space)
+        == 7
+    )
     assert config.optimizer.params["n_trials"] == 100
 
 
