@@ -53,17 +53,27 @@ def _build_objective(config: ExperimentConfig, seed: int, split: DatasetSplit):
     def objective(trial: optuna.Trial):
         model_params = _suggest_parameters(trial, config.supervised_model)
         training_params = _suggest_parameters(trial, config.self_training)
+        print(
+            f"[optuna] trial={trial.number} repetition_seed={seed} "
+            f"model_params={model_params} self_training_params={training_params}",
+            flush=True,
+        )
         model = create(SUPERVISED_MODELS, config.supervised_model.name, model_params)
         algorithm = create(
             SELF_TRAINING_ALGORITHMS,
             config.self_training.name,
             training_params,
         )
-        result = algorithm.fit(model, split, seed)
+        result = algorithm.fit(model, split, seed, trial_number=trial.number)
         trial.set_user_attr("repetition_seed", seed)
         for metric, value in result.metrics.items():
             trial.set_user_attr(metric, value)
         values = [result.metrics[item.metric] for item in config.objectives]
+        print(
+            f"[optuna] trial={trial.number} repetition_seed={seed} "
+            f"completed metrics={result.metrics}",
+            flush=True,
+        )
         return values[0] if len(values) == 1 else tuple(values)
 
     return objective

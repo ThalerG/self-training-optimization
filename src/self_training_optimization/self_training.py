@@ -32,6 +32,7 @@ class ThresholdSelfTraining(SelfTrainingAlgorithm):
         model: SupervisedModel,
         split: DatasetSplit,
         seed: int,
+        trial_number: int | None = None,
     ) -> SelfTrainingResult:
         X_labeled = split.X_labeled.copy()
         y_labeled = split.y_labeled.copy()
@@ -40,12 +41,19 @@ class ThresholdSelfTraining(SelfTrainingAlgorithm):
         history: list[IterationMetrics] = []
 
         for iteration in range(1, self.max_iter + 1):
+            trial_label = f"trial={trial_number} " if trial_number is not None else ""
+            print(
+                f"[self-training] {trial_label}repetition_seed={seed} "
+                f"iteration={iteration}/{self.max_iter} fit_seed={seed} "
+                f"labeled_samples={len(X_labeled)} pool_samples={len(X_pool)}",
+                flush=True,
+            )
             model.fit_with_validation(
                 X_labeled,
                 y_labeled,
                 split.X_validation,
                 split.y_validation,
-                seed=(seed + iteration - 1) % 2**32,
+                seed=seed,
             )
             accepted = 0
             if len(X_pool):
@@ -76,16 +84,29 @@ class ThresholdSelfTraining(SelfTrainingAlgorithm):
                     pool_coverage=float(coverage),
                 )
             )
+            print(
+                f"[self-training] {trial_label}iteration={iteration} "
+                f"accepted_samples={accepted} remaining_pool={len(X_pool)} "
+                f"pool_coverage={coverage:.4f}",
+                flush=True,
+            )
             if accepted == 0:
                 break
 
-        model.fit_with_validation(
-            X_labeled,
-            y_labeled,
-            split.X_validation,
-            split.y_validation,
-            seed=(seed + len(history)) % 2**32,
-        )
+        if history and history[-1].accepted_samples:
+            trial_label = f"trial={trial_number} " if trial_number is not None else ""
+            print(
+                f"[self-training] {trial_label}final_fit_seed={seed} "
+                f"labeled_samples={len(X_labeled)}",
+                flush=True,
+            )
+            model.fit_with_validation(
+                X_labeled,
+                y_labeled,
+                split.X_validation,
+                split.y_validation,
+                seed=seed,
+            )
         final_accuracy = float(
             accuracy_score(
                 split.y_validation,

@@ -77,5 +77,6 @@ class SelfTrainingAlgorithm(ABC):
         model: SupervisedModel,
         split: DatasetSplit,
         seed: int,
+        trial_number: int | None = None,
     ) -> SelfTrainingResult:
         """Train with pseudo-labels and report validation-only objective metrics."""

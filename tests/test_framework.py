@@ -49,7 +49,7 @@ def test_threshold_self_training_reports_pool_coverage():
     assert result.metrics["iterations"] == 2.0
     assert result.history[-1].accepted_samples == 0
     assert result.metrics["validation_accuracy"] == 1.0
-    assert result.model.seeds == [7, 8, 9]
+    assert result.model.seeds == [7, 7]
 
 
 def test_threshold_self_training_handles_an_empty_pool():
@@ -66,6 +66,24 @@ def test_threshold_self_training_handles_an_empty_pool():
     assert result.metrics["pool_coverage"] == 0.0
     assert result.metrics["pseudo_labeled_samples"] == 0.0
     assert len(result.history) == 1
+    assert result.model.seeds == [0]
+
+
+def test_threshold_self_training_fits_final_pseudo_labels_when_iteration_limit_reached():
+    split = DatasetSplit(
+        X_labeled=np.array([[0.0], [1.0]]),
+        y_labeled=np.array([0, 1]),
+        X_unlabeled=np.array([[2.0], [3.0]]),
+        X_validation=np.array([[5.0], [6.0]]),
+        y_validation=np.array([0, 0]),
+    )
+
+    result = ThresholdSelfTraining(threshold=0.8, max_iter=1).fit(
+        ConfidentClassifier(), split, seed=7
+    )
+
+    assert result.metrics["pseudo_labeled_samples"] == 2.0
+    assert result.model.seeds == [7, 7]
 
 
 def test_digits_split_is_reproducible_and_keeps_test_data_separate():
