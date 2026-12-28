@@ -13,6 +13,7 @@ dependencies = [
     "optuna>=3.0",
     "PyYAML>=6.0",
     "scikit-learn>=1.2",
+    "optuna-dashboard>=0.21.0",
 ]
 
 [project.optional-dependencies]
