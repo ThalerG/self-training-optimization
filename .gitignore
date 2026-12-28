@@ -1,4 +1,4 @@
-# Ambientes virtuais
+# Venvs
 venv/
 .venv/
 env/
@@ -8,22 +8,23 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 
-# Bancos de estudos Optuna e checkpoints (grandes; regenerados ao rodar)
+# Studies and cached data
 *.db
 *.pkl
 *.pth
-outputs/
+outputs/*
 build/
 dist/
 .pytest_cache/
 .ruff_cache/
 .container-home/
 
-# Dados baixados
+# Datasets
 cache_mnist/
 cache_stl10/
 data/
 
-# Sistema
+# System
 .DS_Store
 Thumbs.db
+nohup.out

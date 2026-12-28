@@ -187,6 +187,28 @@ objectives:
     assert config.repetition_seeds == (42,)
 
 
+def test_yaml_config_resolves_log_file_relative_to_config(tmp_path):
+    config_path = tmp_path / "experiments" / "test.yml"
+    config_path.parent.mkdir()
+    config_path.write_text(
+        """
+name: test-run
+log_file: logs/run.log
+data: {name: digits}
+supervised_model: {name: logistic_regression}
+self_training: {name: threshold}
+optimizer: {name: optuna}
+objectives:
+  - {metric: validation_accuracy, direction: maximize}
+""",
+        encoding="utf-8",
+    )
+
+    config = load_config(config_path)
+
+    assert config.log_file == tmp_path / "experiments" / "logs" / "run.log"
+
+
 def test_yaml_config_loads_explicit_repetition_seeds(tmp_path):
     config_path = tmp_path / "repetitions.yml"
     config_path.write_text(
@@ -506,6 +528,73 @@ def test_multiobjective_study_runs_and_persists_trials(tmp_path):
             assert trial.user_attrs["repetition_seed"] == seed
             assert trial.values[0] == pytest.approx(trial.user_attrs["validation_accuracy"])
             assert trial.values[1] == pytest.approx(trial.user_attrs["pool_coverage"])
+
+
+def test_test_accuracy_is_stored_as_trial_user_attribute(tmp_path):
+    config = _experiment_config(
+        tmp_path,
+        objectives=(ObjectiveConfig("validation_accuracy", "maximize"),),
+        sampler="tpe",
+        n_trials=1,
+    )
+    config = replace(config, repetition_seeds=(17,))
+
+    study = run_experiment(config)[0]
+    trial = study.trials[0]
+
+    assert "validation_accuracy" in trial.user_attrs
+    assert 0.0 <= trial.user_attrs["test_accuracy"] <= 1.0
+
+
+def test_log_file_copies_print_output_and_preserves_console_output(tmp_path, capsys):
+    config = _experiment_config(
+        tmp_path,
+        objectives=(ObjectiveConfig("validation_accuracy", "maximize"),),
+        sampler="tpe",
+        n_trials=1,
+    )
+    log_file = tmp_path / "logs" / "experiment.log"
+    config = replace(config, repetition_seeds=(17,), log_file=log_file)
+
+    run_experiment(config)
+
+    assert "[optuna] trial=0" in capsys.readouterr().out
+    assert "[optuna] trial=0" in log_file.read_text(encoding="utf-8")
+
+
+def test_cli_summary_is_copied_to_configured_log_file(tmp_path, monkeypatch, capsys):
+    config_path = tmp_path / "cli.yml"
+    log_file = tmp_path / "logs" / "cli.log"
+    config_path.write_text(
+        f"""
+name: cli-log-test
+output_dir: {tmp_path / "output"}
+log_file: {log_file}
+data:
+  name: digits
+  params: {{labeled_samples: 100, pool_samples: 100, test_fraction: 0.2}}
+supervised_model:
+  name: logistic_regression
+  params: {{max_iter: 100}}
+self_training:
+  name: threshold
+  params: {{max_iter: 1}}
+optimizer:
+  name: optuna
+  params: {{n_trials: 1}}
+objectives:
+  - {{metric: validation_accuracy, direction: maximize}}
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("sys.argv", ["sto", str(config_path)])
+
+    from self_training_optimization.cli import main
+
+    main()
+
+    assert '"total_trials": 1' in capsys.readouterr().out
+    assert '"total_trials": 1' in log_file.read_text(encoding="utf-8")
 
 
 def test_single_objective_study_runs_with_tpe(tmp_path):

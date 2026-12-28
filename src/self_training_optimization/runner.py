@@ -5,17 +5,50 @@ from __future__ import annotations
 import csv
 import importlib
 import json
-from typing import Any
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from pathlib import Path
+from typing import Any, TextIO
 
 import optuna
+from sklearn.metrics import accuracy_score
 
-from .components import DatasetSplit
+from .components import DatasetBundle
 from .config import ComponentConfig, ExperimentConfig
 from .data import DATASETS
 from .models import SUPERVISED_MODELS
 from .optimization import OPTIMIZERS
 from .registry import create
 from .self_training import SELF_TRAINING_ALGORITHMS
+
+
+class _Tee:
+    def __init__(self, *streams: TextIO):
+        self.streams = streams
+
+    def write(self, text: str) -> int:
+        for stream in self.streams:
+            stream.write(text)
+        return len(text)
+
+    def flush(self) -> None:
+        for stream in self.streams:
+            stream.flush()
+
+
+@contextmanager
+def tee_output(log_file: Path | None) -> Iterator[None]:
+    if log_file is None:
+        yield
+        return
+
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    with log_file.open("a", encoding="utf-8") as file:
+        stdout = _Tee(sys.stdout, file)
+        stderr = _Tee(sys.stderr, file)
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            yield
 
 
 def _suggest_parameters(
@@ -49,7 +82,7 @@ def _suggest_parameters(
     return parameters
 
 
-def _build_objective(config: ExperimentConfig, seed: int, split: DatasetSplit):
+def _build_objective(config: ExperimentConfig, seed: int, bundle: DatasetBundle):
     def objective(trial: optuna.Trial):
         model_params = _suggest_parameters(trial, config.supervised_model)
         training_params = _suggest_parameters(trial, config.self_training)
@@ -64,10 +97,17 @@ def _build_objective(config: ExperimentConfig, seed: int, split: DatasetSplit):
             config.self_training.name,
             training_params,
         )
-        result = algorithm.fit(model, split, seed, trial_number=trial.number)
+        result = algorithm.fit(model, bundle.split, seed, trial_number=trial.number)
         trial.set_user_attr("repetition_seed", seed)
         for metric, value in result.metrics.items():
             trial.set_user_attr(metric, value)
+        test_accuracy = float(
+            accuracy_score(
+                bundle.y_test,
+                result.model.predict_proba(bundle.X_test).argmax(axis=1),
+            )
+        )
+        trial.set_user_attr("test_accuracy", test_accuracy)
         values = [result.metrics[item.metric] for item in config.objectives]
         print(
             f"[optuna] trial={trial.number} repetition_seed={seed} "
@@ -79,7 +119,7 @@ def _build_objective(config: ExperimentConfig, seed: int, split: DatasetSplit):
     return objective
 
 
-def run_experiment(config: ExperimentConfig):
+def _run_experiment(config: ExperimentConfig):
     """Run an independent Optuna study for every configured repetition seed."""
     for module_path in config.plugins:
         importlib.import_module(module_path)
@@ -87,8 +127,8 @@ def run_experiment(config: ExperimentConfig):
     dataset = create(DATASETS, config.data.name, config.data.params)
     studies = []
     for seed in config.repetition_seeds:
-        split = dataset.load(seed).split
-        objective = _build_objective(config, seed, split)
+        bundle: DatasetBundle = dataset.load(seed)
+        objective = _build_objective(config, seed, bundle)
         config.output_dir.mkdir(parents=True, exist_ok=True)
         optimizer_params = dict(config.optimizer.params)
         base_study_name = optimizer_params.get("study_name") or config.name
@@ -115,5 +155,11 @@ def run_experiment(config: ExperimentConfig):
                     }
                 )
         studies.append(study)
-        del objective, split
+        del objective, bundle
     return studies
+
+
+def run_experiment(config: ExperimentConfig):
+    """Run configured studies, optionally teeing their output to a log file."""
+    with tee_output(config.log_file):
+        return _run_experiment(config)

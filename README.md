@@ -5,9 +5,6 @@ hyperparameter optimization of semi-supervised self-training. Experiments are
 declared in YAML, composed from interchangeable Python components, and stored
 as Optuna studies.
 
-Historical result artifacts remain under `resultados/`; all new experiments
-use the package and configuration-driven runner described below.
-
 ## Install
 
 Python 3.10 or later and [uv](https://docs.astral.sh/uv/) are required.
@@ -71,8 +68,8 @@ through NVIDIA Container Toolkit. The Compose definition is in
 ```bash
 export LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)"
 mkdir -p .container-home
-docker compose build mnist-cnn-gpu
-docker compose up -d mnist-cnn-gpu
+docker compose build cnn-gpu
+docker compose up -d cnn-gpu
 ```
 
 The container stays running as `self-learning-optimization`. Open an interactive
@@ -96,7 +93,7 @@ docker exec -it self-learning-optimization \
 This uses the official `nvcr.io/nvidia/pytorch:24.04-py3` image and NVIDIA
 Container Toolkit. The configuration searches 13 CNN and self-training
 parameters, runs 30 trials for each of three seeds (90 trials total), and
-writes results to `outputs/mnist-cnn-gpu/`. CUDA is required; the model fails
+writes results to `outputs/cnn-gpu/`. CUDA is required; the model fails
 explicitly rather than silently falling back to CPU. The database and
 seed-specific CSV files are available on the host under that output directory.
 Re-running the command resumes each study; completed trials are retained.
@@ -104,8 +101,8 @@ Re-running the command resumes each study; completed trials are retained.
 Stop the container without removing it, then start it again later:
 
 ```bash
-docker compose stop mnist-cnn-gpu
-docker compose start mnist-cnn-gpu
+docker compose stop cnn-gpu
+docker compose start cnn-gpu
 ```
 
 The project files and results live in the bind-mounted workspace, so they remain
@@ -157,6 +154,20 @@ objectives:
     direction: maximize
   - metric: pool_coverage
     direction: maximize
+```
+
+All emitted self-training metrics continue to be stored as trial user
+attributes. In addition, the runner evaluates the final model against the
+held-out test partition and stores `test_accuracy` as a trial user attribute;
+it is not an optimization objective. Inspecting test performance across trials
+can still expose held-out results and bias later decisions.
+
+Set `log_file` to copy stdout and stderr output to a file while retaining
+console output. Relative paths are resolved from the YAML config directory,
+and new run output is appended:
+
+```yaml
+log_file: logs/experiment.log
 ```
 
 `pool_coverage` is the fraction of the initial unlabeled pool assigned
@@ -230,7 +241,7 @@ configs/
   digits-smoke.yml
   mnist-singleobjective.yml
   mnist-multiobjective.yml
-  mnist-cnn-gpu.yml
+  cnn-gpu.yml
   cifar10-semi-supervised.yml
   stl10-semi-supervised.yml
 tests/

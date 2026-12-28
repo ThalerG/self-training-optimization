@@ -33,6 +33,7 @@ class ExperimentConfig:
     objectives: tuple[ObjectiveConfig, ...]
     output_dir: Path
     plugins: tuple[str, ...] = ()
+    log_file: Path | None = None
 
 
 def _component(value: Any, section: str) -> ComponentConfig:
@@ -127,6 +128,16 @@ def load_config(path: str | Path) -> ExperimentConfig:
     if not isinstance(plugins, list) or not all(isinstance(item, str) for item in plugins):
         raise ValueError("'plugins' must be a list of Python module paths.")
 
+    log_file_raw = raw.get("log_file")
+    if log_file_raw is not None:
+        if not isinstance(log_file_raw, str) or not log_file_raw.strip():
+            raise ValueError("'log_file' must be a non-empty path string.")
+        log_file = Path(log_file_raw)
+        if not log_file.is_absolute():
+            log_file = (config_path.resolve().parent / log_file).resolve()
+    else:
+        log_file = None
+
     output_dir = Path(raw.get("output_dir", "outputs"))
     if not output_dir.is_absolute():
         output_dir = (config_path.resolve().parent / output_dir).resolve()
@@ -141,4 +152,5 @@ def load_config(path: str | Path) -> ExperimentConfig:
         objectives=tuple(objectives),
         output_dir=output_dir,
         plugins=tuple(plugins),
+        log_file=log_file,
     )

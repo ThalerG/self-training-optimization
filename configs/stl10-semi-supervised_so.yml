@@ -1,0 +1,86 @@
+name: stl10-semi-supervised
+plugins:
+  - self_training_optimization.torch_models
+repetitions:
+  seeds: [42, 43, 44, 45, 46]
+output_dir: ../outputs/stl10-semi-supervised
+
+log_file: ../outputs/stl10-semi-supervised/run.log
+
+data:
+  name: stl10
+  params:
+    root: data/stl10
+    download: true
+    labeled_samples: 1000
+    validation_fraction: 0.1
+    pool_samples: 5000
+
+supervised_model:
+  name: torch_stl10_wide_resnet
+  params:
+    depth: 28
+    widen_factor: 2
+    dropout: 0.1
+    learning_rate: 0.03
+    weight_decay: 0.0005
+    max_epochs: 200
+    patience: 50
+    validation_check_interval: 5
+    batch_size: 128
+    momentum: 0.9
+    device: cuda
+    inference_batch_size: 64
+  search_space:
+    depth:
+      type: int
+      low: 16
+      high: 28
+      step: 6
+    widen_factor:
+      type: int
+      low: 1
+      high: 3
+      step: 1
+    dropout:
+      type: float
+      low: 0.0
+      high: 0.5
+    learning_rate:
+      type: float
+      low: 0.001
+      high: 0.1
+      log: true
+    weight_decay:
+      type: float
+      low: 0.00001
+      high: 0.01
+      log: true
+    momentum:
+      type: float
+      low: 0.8
+      high: 0.99
+
+self_training:
+  name: threshold
+  params:
+    max_iter: 100
+  search_space:
+    threshold:
+      type: float
+      low: 0.01
+      high: 0.99
+
+optimizer:
+  name: optuna
+  params:
+    n_trials: 100
+    sampler: tpe
+    study_name: stl10-semi-supervised-single
+    database:
+      type: sqlite
+      path: studies.sqlite3
+
+objectives:
+  - metric: validation_accuracy
+    direction: maximize
